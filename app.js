@@ -164,6 +164,8 @@
     bag: "M5 8h14l-1 12H6zM9 8V6a3 3 0 0 1 6 0v2",
     bookmark: "M6 3h12v18l-6-4-6 4z",
     tag: "M3 12V3h9l9 9-9 9zM7.5 7.5h.01",
+    eyeoff:
+      "M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM4 4l16 16",
     star: "M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z",
     crop: "M6 2v14a2 2 0 0 0 2 2h14M2 6h14a2 2 0 0 1 2 2v14",
     link: "M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1",
@@ -189,6 +191,501 @@
   const ic = (n, cls = "") => `<svg class="i ${cls}" viewBox="0 0 24 24"><path d="${P[n] || P.box}"/></svg>`;
   const $ = (s, el = document) => el.querySelector(s);
   const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+
+  const MV = (() => {
+    const OUT = "cubic-bezier(.22,1,.36,1)",
+      IO = "ease-in-out",
+      POP = "cubic-bezier(.34,1.36,.64,1)",
+      calm = matchMedia("(prefers-reduced-motion: reduce)"),
+      live = new WeakMap(),
+      ready = () => !calm.matches && !document.hidden && !!Element.prototype.animate,
+      all = (host, sel) => (host && sel ? [...host.querySelectorAll(sel)].filter(e => !e.closest(".mv-g")) : []);
+    const an = (el, frames, ms, ease = OUT, o) => {
+      if (!el || !ready()) return null;
+      const a = el.animate(frames, { duration: ms, easing: ease, fill: "backwards", ...o });
+      (live.get(el) || live.set(el, new Set()).get(el)).add(a);
+      a.onfinish = a.oncancel = () => live.get(el)?.delete(a);
+      return a;
+    };
+    const stop = el => [...(live.get(el) || [])].forEach(a => a.cancel());
+    const snap = el => {
+      const r = el.getBoundingClientRect();
+      if (r.top > innerHeight + 300 || r.bottom < -300)
+        return { el, x: r.left, y: r.top, w: r.width, h: r.height, html: "", txt: el.textContent, o: 1 };
+      const c = getComputedStyle(el);
+      return {
+        el,
+        x: r.left,
+        y: r.top,
+        w: r.width,
+        h: r.height,
+        html: el.innerHTML,
+        txt: el.textContent,
+        font: c.font,
+        color: c.color,
+        o: live.get(el)?.size ? +c.opacity : 1
+      };
+    };
+    const ghost = (host, s, frames, ms, ease = IO) => {
+      if (!host || !ready() || !s.w) return;
+      const g = s.el.cloneNode(false);
+      g.innerHTML = s.html;
+      g.removeAttribute("id");
+      g.querySelectorAll("[id]").forEach(e => e.removeAttribute("id"));
+      g.classList.add("mv-g");
+      g.setAttribute("aria-hidden", "true");
+      g.inert = true;
+      Object.assign(g.style, {
+        position: "absolute",
+        inset: "0 auto auto 0",
+        width: s.w + "px",
+        height: s.h + "px",
+        minWidth: 0,
+        margin: 0,
+        font: s.font,
+        color: s.color,
+        pointerEvents: "none",
+        zIndex: 4,
+        translate: "none",
+        animation: "none",
+        transition: "none",
+        ...s.css
+      });
+      host.appendChild(g);
+      const r = g.getBoundingClientRect();
+      if (!s.fill) {
+        g.style.left = s.x - r.left + "px";
+        g.style.top = s.y - r.top + "px";
+      }
+      const a = g.animate(frames, { duration: ms, easing: ease, fill: "both" });
+      a.onfinish = a.oncancel = () => g.remove();
+    };
+    const num = t => parseFloat(t.replace(/[^\d,-]/g, "").replace(",", ".")) || 0;
+    const digits = (el, from, ms, up) => {
+      const to = el.textContent;
+      if (from === to || el.childElementCount || !ready() || !el.getClientRects().length) return;
+      const y = (up ?? num(to) >= num(from)) ? 0.55 : -0.55,
+        df = from.length - to.length;
+      let k = 0,
+        end = null,
+        pre = 0;
+      while (pre < to.length && to[pre] === from[pre] && !/\d/.test(to[pre])) pre++;
+      el.textContent = "";
+      const id = (el._mv = {});
+      [...to].forEach((ch, i) => {
+        const o = document.createElement("span"),
+          n = document.createElement("span"),
+          old = i < pre ? ch : i + df >= pre ? from[i + df] : undefined;
+        o.className = "mv-d";
+        n.textContent = ch;
+        o.appendChild(n);
+        el.appendChild(o);
+        if (old === ch) return;
+        const d = Math.min(k++, 5) * ms * 0.06;
+        end = n.animate(
+          [
+            { opacity: 0, transform: `translateY(${y}em) scale(.85)` },
+            { opacity: 1, transform: "none" }
+          ],
+          { duration: ms * 0.8, delay: d, easing: POP, fill: "backwards" }
+        );
+        if (old === undefined) return;
+        o.dataset.g = old;
+        o.animate(
+          [
+            { opacity: 1, transform: "none" },
+            { opacity: 0, transform: `translateY(${-y}em) scale(.85)` }
+          ],
+          { duration: ms * 0.5, delay: d, easing: IO, fill: "both", pseudoElement: "::after" }
+        );
+      });
+      const done = () => {
+        if (el._mv === id && el.textContent === to) el.textContent = to;
+      };
+      end ? (end.onfinish = done) : done();
+    };
+    const swap = (host, s, el, ms, dx = 0) => {
+      const y = dx ? 0 : 5;
+      ghost(
+        host,
+        s,
+        [
+          { opacity: s.o, transform: "none", filter: "blur(0)" },
+          { opacity: 0, transform: `translate(${-dx}px,${-y}px)`, filter: "blur(2px)" }
+        ],
+        ms
+      );
+      an(
+        el,
+        [
+          { opacity: 0, transform: `translate(${dx}px,${y}px)`, filter: "blur(2px)" },
+          { opacity: 1, transform: "none", filter: "blur(0)" }
+        ],
+        ms,
+        IO,
+        { delay: ms * 0.4 }
+      );
+    };
+    const pop = (host, s, el, ms) => {
+      if (s)
+        ghost(
+          host,
+          s,
+          [
+            { opacity: s.o, scale: 1, filter: "blur(0)" },
+            { opacity: 0, scale: 0.5, filter: "blur(2px)" }
+          ],
+          ms * 0.7
+        );
+      an(
+        el,
+        [
+          { opacity: 0, scale: 0.5, filter: "blur(2px)" },
+          { opacity: 1, scale: 1, filter: "blur(0)" }
+        ],
+        ms,
+        IO,
+        { delay: s ? ms * 0.2 : 0 }
+      );
+    };
+    const trace = (el, ms, delay = 60) =>
+      all(el, "path,polyline").forEach(p => {
+        if (!ready() || !p.getTotalLength) return;
+        const L = Math.ceil(p.getTotalLength()) + 1;
+        p.style.strokeDasharray = L;
+        const a = an(p, [{ strokeDashoffset: L }, { strokeDashoffset: 0 }], ms, OUT, { delay });
+        a.onfinish = () => (p.style.strokeDasharray = "");
+      });
+    const glide = (from, el, ms = 250, ease = OUT) => {
+      if (!from || !el) return;
+      const r = el.getBoundingClientRect(),
+        x = from.x - r.left,
+        y = from.y - r.top;
+      if (Math.abs(x) + Math.abs(y) + Math.abs(from.w - r.width) < 1) return;
+      stop(el);
+      an(
+        el,
+        [
+          { translate: `${x}px ${y}px`, width: from.w + "px", height: from.h + "px" },
+          { translate: "0px 0px", width: r.width + "px", height: r.height + "px" }
+        ],
+        ms,
+        ease
+      );
+    };
+    const lens = (from, to, ms = 250) => {
+      const old = from && from.querySelector(":scope > .mv-l");
+      if (!to || from === to) return;
+      const s = old && snap(old),
+        i = old || document.createElement("mv-l");
+      i.className = "mv-l";
+      i.setAttribute("aria-hidden", "true");
+      to.prepend(i);
+      if (s) glide(s, i, ms);
+    };
+    const size = (el, h0, ms) => {
+      const h1 = el.offsetHeight;
+      if (Math.abs(h0 - h1) < 2 || !ready()) return;
+      const ov = el.style.overflow;
+      el.style.overflow = "hidden";
+      const a = an(el, [{ height: h0 + "px" }, { height: h1 + "px" }], ms);
+      a.onfinish = a.oncancel = () => (el.style.overflow = ov);
+    };
+    const keyed = (host, sel, id, n) => {
+      const m = new Map(),
+        seen = {};
+      all(host, sel)
+        .slice(0, n)
+        .forEach((el, i) => {
+          const b = id ? id(el, i) : i,
+            c = (seen[b] = (seen[b] || 0) + 1);
+          m.set(c > 1 ? b + "#" + c : b, el);
+        });
+      return m;
+    };
+    const near = s => s.y < innerHeight + 200 && s.y + s.h > -200 && s.w > 0;
+    const run = (host, o, change) => {
+      if (!host || !ready() || !host.getClientRects().length) return change();
+      const {
+          ms = 250,
+          step = 0,
+          tms = 150,
+          nms = ms,
+          ims = 200,
+          id,
+          tid,
+          up,
+          first,
+          dx = 0,
+          enter = "translateY(8px)",
+          leave = "scale(.97)"
+        } = o,
+        lim = o.max || 400,
+        take = (sel, key) => {
+          const m = keyed(host, sel, key, lim);
+          m.forEach((el, k) => m.set(k, snap(el)));
+          return m;
+        },
+        paint = el => {
+          const c = getComputedStyle(el);
+          return {
+            backgroundColor: c.backgroundColor,
+            color: c.color,
+            borderColor: c.borderColor,
+            boxShadow: c.boxShadow
+          };
+        },
+        both = fn => ({ k: fn(o.k, id), t: fn(o.t, tid), n: fn(o.n, tid), i: fn(o.i, tid), w: fn(o.w, tid) }),
+        tints = () => {
+          const m = keyed(host, o.c, o.cid || tid, lim);
+          m.forEach((el, k) => m.set(k, [el, paint(el)]));
+          return m;
+        },
+        A = both(take),
+        C = tints(),
+        h0 = o.h ? host.querySelector(o.h)?.offsetHeight : 0,
+        r = change(),
+        box = o.box ? document.querySelector(o.box) || host : host,
+        B = both((sel, key) => keyed(host, sel, key, lim));
+      A.k.forEach((s, k) => s.w || A.k.delete(k));
+      B.k.forEach((el, k) => el.getClientRects().length || B.k.delete(k));
+      tints().forEach(([el, to], k) => {
+        const from = C.get(k)?.[1];
+        if (from && Object.keys(to).some(p => from[p] !== to[p])) an(el, [from, to], o.cms || 200, IO);
+      });
+      B.k.forEach(el => A.k.size && stop(el));
+      const now = new Map();
+      B.k.forEach((el, k) => {
+        const q = el.getBoundingClientRect();
+        now.set(k, { y: q.top, x: q.left, w: q.width, h: q.height });
+      });
+      const kept = [...A.k.keys()].some(k => B.k.has(k)),
+        wait = A.k.size ? (kept ? ms * 0.15 : 60) : 0;
+      let e = 0,
+        moved = 0;
+      B.k.forEach((el, k) => {
+        const a = A.k.get(k),
+          b = now.get(k);
+        if (!near(b) && !(a && near(a))) return;
+        if (!a) {
+          if (A.k.size || o.fresh)
+            an(
+              el,
+              [
+                { opacity: 0, transform: enter },
+                { opacity: 1, transform: "none" }
+              ],
+              ms,
+              OUT,
+              { delay: wait + Math.min(e++, 12) * step }
+            );
+          return;
+        }
+        const x = a.x - b.x,
+          d = a.y - b.y,
+          y = first === k ? Math.max(-innerHeight * 0.7, Math.min(innerHeight * 0.7, d)) : d;
+        if (Math.abs(x) + Math.abs(y) < 1) {
+          if (a.o < 0.98) an(el, [{ opacity: a.o }, { opacity: 1 }], ms * 0.6);
+          return;
+        }
+        const far = Math.abs(y) > innerHeight,
+          top = first !== undefined && first === k;
+        if (moved++ > (o.moves ?? 60)) return;
+        if (top) el.style.zIndex = 5;
+        const m = far
+          ? an(el, [{ opacity: 0 }, { opacity: 1 }], ms)
+          : an(
+              el,
+              [
+                { translate: `${x}px ${y}px`, opacity: a.o },
+                { translate: "0px 0px", opacity: 1 }
+              ],
+              ms
+            );
+        if (top && m) m.onfinish = m.oncancel = () => (el.style.zIndex = "");
+      });
+      let gone = 0;
+      A.k.forEach((s, k) => {
+        if (B.k.has(k) || !near(s) || gone++ > (o.out ?? 20)) return;
+        ghost(
+          box,
+          s,
+          [
+            { opacity: s.o, transform: "none" },
+            { opacity: 0, transform: leave }
+          ],
+          kept ? Math.min(150, ms * 0.6) : 100
+        );
+      });
+      B.t.forEach((el, k) => {
+        const s = A.t.get(k);
+        if (s && s.txt !== el.textContent) swap(box, s, el, tms, dx);
+      });
+      B.i.forEach((el, k) => {
+        const s = A.i.get(k);
+        if (s && s.html !== el.innerHTML) pop(box, s, el, ims);
+      });
+      B.n.forEach((el, k) => {
+        const s = A.n.get(k);
+        if (!s || s.txt === el.textContent) return;
+        /\d/.test(s.txt) && /\d/.test(el.textContent) ? digits(el, s.txt, nms, up) : swap(box, s, el, tms);
+      });
+      B.w.forEach((el, k) => {
+        const s = A.w.get(k);
+        if (s) an(el, [{ width: s.w + "px" }, { width: el.getBoundingClientRect().width + "px" }], o.wms || ms);
+      });
+      if (o.h && h0) size(host.querySelector(o.h), h0, ms);
+      return r;
+    };
+    const slide = (host, sel, change, ms = 250, ring) => {
+      const el = host && ready() ? host.querySelector(sel) : null,
+        s = el && el.getClientRects().length ? el.getBoundingClientRect() : null,
+        from = s && { x: s.left, y: s.top, w: s.width, h: s.height },
+        r = change(),
+        to = from && host.querySelector(sel);
+      if (!to || !to.getClientRects().length) return r;
+      const b = to.getBoundingClientRect();
+      if (Math.abs(b.left - from.x) + Math.abs(b.top - from.y) < 2) return r;
+      to.classList.add("mv-still");
+      const c = getComputedStyle(to),
+        p = to.parentElement,
+        i = document.createElement("mv-l");
+      i.className = "mv-l";
+      i.setAttribute("aria-hidden", "true");
+      if (!ring) i.style.background = c.background;
+      const bw = parseFloat(c.borderTopWidth) || 0;
+      i.style.boxShadow = c.boxShadow;
+      if (bw) Object.assign(i.style, { border: c.border, inset: -bw + "px" });
+      to.prepend(i);
+      to.classList.add("mv-on", ...(ring ? ["mv-ring"] : []));
+      p.classList.add("mv-iso");
+      glide(from, i, ms);
+      setTimeout(() => {
+        i.remove();
+        to.classList.remove("mv-on", "mv-ring");
+        void to.offsetWidth;
+        to.classList.remove("mv-still");
+        if (!p.querySelector(".mv-on")) p.classList.remove("mv-iso");
+      }, ms);
+      return r;
+    };
+    const fold = (el, open, ms = 250, x) => {
+      if (!el || !ready() || !el.getClientRects().length) return Promise.resolve();
+      const c = getComputedStyle(el),
+        p = x
+          ? ["width", "paddingLeft", "paddingRight", "marginLeft", "marginRight"]
+          : ["height", "paddingTop", "paddingBottom", "marginTop", "marginBottom"],
+        par = el.parentElement,
+        gap = parseFloat(getComputedStyle(par)[x ? "columnGap" : "rowGap"]) || 0,
+        full = { opacity: 1 },
+        zero = { opacity: 0 };
+      p.forEach(k => {
+        full[k] = c[k];
+        zero[k] = "0px";
+      });
+      full[p[0]] = (x ? el.offsetWidth : el.offsetHeight) + "px";
+      if (gap && par.childElementCount > 1) zero[p[3]] = -gap + "px";
+      Object.assign(full, { minHeight: 0, minWidth: 0 });
+      Object.assign(zero, { minHeight: 0, minWidth: 0 });
+      el.style.overflow = "hidden";
+      el.style.boxSizing = "border-box";
+      if (x) el.style.flexShrink = 0;
+      const a = el.animate(open ? [zero, full] : [full, zero], {
+        duration: ms,
+        easing: OUT,
+        fill: open ? "backwards" : "both"
+      });
+      return a.finished
+        .catch(() => {})
+        .then(() => {
+          if (!open) return;
+          el.style.overflow = "";
+          el.style.boxSizing = "";
+        });
+    };
+    const text = (el, to, ms = 150, dx = 0) => {
+      if (!el || el.textContent === to) return;
+      const s = ready() && el.getClientRects().length ? snap(el) : null;
+      el.textContent = to;
+      if (s) swap(el.parentElement, s, el, ms, dx);
+    };
+    const icon = (el, html, ms = 200) => {
+      const old = el.firstElementChild,
+        s = old && ready() && el.getClientRects().length ? snap(old) : null;
+      el.innerHTML = html;
+      if (s) pop(el, s, el.firstElementChild, ms);
+    };
+    const count = (el, to, ms = 200, up) => {
+      if (!el) return;
+      const from = el.textContent;
+      el.textContent = to;
+      digits(el, from, ms, up);
+    };
+    return {
+      OUT,
+      IO,
+      POP,
+      ready,
+      an,
+      stop,
+      snap,
+      ghost,
+      digits,
+      swap,
+      pop,
+      trace,
+      glide,
+      lens,
+      size,
+      run,
+      slide,
+      fold,
+      text,
+      icon,
+      count
+    };
+  })();
+
+  const wait = ms => new Promise(r => setTimeout(r, ms));
+  const MVL = {
+    k: ".rooms > *, .card.group > *, .pgrid > *, .wgrid > *, .w-sec, .bars > *, .list-bar, .empty, .pager, .pg-info, .recent",
+    id: x => (x.dataset.act === "addItem" || x.dataset.act === "addStore" ? "novo" : (x.classList[0] || "") + (x.dataset.id || (x.matches(".w-sec") ? x.className : ""))),
+    enter: "scale(.94)",
+    leave: "scale(.94)",
+    max: 160
+  };
+  const falta = inp => {
+    const box = inp.closest(".frow, .field") || inp;
+    box.classList.add("falta");
+    inp.setAttribute("aria-invalid", "true");
+    inp.focus();
+    MV.an(box, [{ translate: "0px" }, { translate: "6px", offset: 0.29 }, { translate: "-6px", offset: 0.57 }, { translate: "4px", offset: 0.79 }, { translate: "0px" }], 280, "ease-out");
+    try {
+      if (navigator.vibrate) navigator.vibrate([20, 40, 20]);
+    } catch {}
+    inp.addEventListener(
+      "input",
+      () => {
+        box.classList.remove("falta");
+        inp.removeAttribute("aria-invalid");
+      },
+      { once: true }
+    );
+  };
+  const enche = b => {
+    const svg = b && b.querySelector("svg"),
+      p = svg && svg.querySelector("path");
+    if (!p || !b.classList.contains("on") || !MV.ready()) return;
+    const f = p.cloneNode();
+    f.classList.add("stf");
+    svg.style.fill = "none";
+    svg.appendChild(f);
+    MV.an(f, [{ scale: 0 }, { scale: 1 }], 250, MV.POP);
+    setTimeout(() => {
+      f.remove();
+      svg.style.fill = "";
+    }, 260);
+  };
 
   const esc = s =>
     String(s ?? "").replace(
@@ -351,6 +848,7 @@
       if (navigator.vibrate) navigator.vibrate(err ? [20, 40, 20] : 12);
     } catch {}
     requestAnimationFrame(() => t.classList.add("show"));
+    if (!err) MV.trace($(".t-ic", t), 350, 160);
     clearTimeout(toastT);
     toastT = setTimeout(() => t.classList.remove("show"), 2600);
   }
@@ -1874,7 +2372,8 @@
     });
   }
 
-  let lastKey = "";
+  let lastKey = "",
+    passo = { ms: 250 };
 
   function keepX(root, fn) {
     const rows = $$(".chips,.wtabs,.rchips,.sort-c", root || document).map(el => el.scrollLeft);
@@ -1909,11 +2408,13 @@
 
   function segOn(seg, attr, val) {
     if (!seg) return;
-    $$("button[" + attr + "]", seg).forEach(b => {
-      const on = b.getAttribute(attr) === val;
-      b.classList.toggle("on", on);
-      if (b.hasAttribute("aria-pressed")) b.setAttribute("aria-pressed", on);
-    });
+    const troca = () =>
+      $$("button[" + attr + "]", seg).forEach(b => {
+        const on = b.getAttribute(attr) === val;
+        b.classList.toggle("on", on);
+        if (b.hasAttribute("aria-pressed")) b.setAttribute("aria-pressed", on);
+      });
+    seg.classList.contains("nopill") ? MV.slide(seg, "button.on", troca) : troca();
     const on = $("button.on", seg),
       pill = $(".pill", seg);
     if (on && pill) {
@@ -1983,7 +2484,6 @@
       });
   }
 
-  const FX_NAMES = { A: "Deslizar", B: "Dissolver", C: "Reorganizar", D: "Cascata", E: "Aproximar" };
   let fxNext = null;
   const fxMode = () => fxNext || "C";
 
@@ -2003,8 +2503,6 @@
     fxDir = n >= a ? 1 : -1;
   }
 
-  const fxKey = el => el.dataset.id || el.dataset.k || el.getAttribute("data-mode") || "";
-
   function fxSwap(el, apply) {
     if (!el) return;
     (el._fxa || []).forEach(a => a.cancel());
@@ -2015,58 +2513,35 @@
       apply();
       return;
     }
-    const mode = fxMode(),
-      dir = fxDir,
+    if (fxMode() !== "A") {
+      MV.run(el, { ...MVL, ms: fxNext === "C" ? 300 : 250, step: 12 }, apply);
+      return;
+    }
+    const dir = fxDir,
       E = "cubic-bezier(.32,.72,0,1)",
       H = innerHeight;
     const ITEMS = ".pgrid>*,.wgrid>*,.w-sec,.card.group>*,.bars>*,.empty";
-    const key = n => fxKey(n) || "t:" + n.className + "|" + n.textContent.slice(0, 60);
     const seen = r => r.bottom > -60 && r.top < H + 60;
     const go = (n, frames, o) => el._fxa.push(n.animate(frames, o));
-    const before = new Map();
-    $$(ITEMS, el).forEach(n => before.set(key(n), n.getBoundingClientRect()));
     apply();
     const all = $$(ITEMS, el);
     if (!all.length) {
       go(el, [{ opacity: 0 }, { opacity: 1 }], { duration: 220, easing: "ease-out" });
       return;
     }
-    if (mode === "A") {
-      all
-        .filter(n => seen(n.getBoundingClientRect()))
-        .slice(0, 16)
-        .forEach((n, k) =>
-          go(
-            n,
-            [
-              { opacity: 0, transform: `translateX(${dir * 40}px)` },
-              { opacity: 1, transform: "none" }
-            ],
-            { duration: 420, delay: k * 16, easing: E, fill: "backwards" }
-          )
-        );
-      return;
-    }
-    let k = 0;
-    all.forEach(n => {
-      const r1 = n.getBoundingClientRect();
-      if (!seen(r1)) return;
-      const r0 = before.get(key(n));
-      if (r0) {
-        const dx = r0.left - r1.left,
-          dy = r0.top - r1.top;
-        if (Math.abs(dx) < 1 && Math.abs(dy) < 1) return;
-        go(n, [{ transform: `translate(${dx}px,${dy}px)` }, { transform: "none" }], { duration: 480, easing: E });
-      } else
+    all
+      .filter(n => seen(n.getBoundingClientRect()))
+      .slice(0, 16)
+      .forEach((n, k) =>
         go(
           n,
           [
-            { opacity: 0, transform: "scale(.92)" },
+            { opacity: 0, transform: `translateX(${dir * 40}px)` },
             { opacity: 1, transform: "none" }
           ],
-          { duration: 360, delay: 60 + Math.min(k++, 10) * 24, easing: E, fill: "backwards" }
-        );
-    });
+          { duration: 300, delay: k * 10, easing: E, fill: "backwards" }
+        )
+      );
   }
 
   function riseIn(root, sel) {
@@ -2121,10 +2596,34 @@
     const draw = () => {
       app.innerHTML = header() + `<main class="view ${anim} ${fab ? "has-fab" : ""}" id="view">${body}</main>` + fab;
     };
-    if (sameView) keepX(app, draw);
+    if (sameView)
+      MV.run(
+        app,
+        {
+          ...MVL,
+          ms: passo.ms,
+          first: passo.first,
+          n: ".hero-t .v, .kpi .v, .pg-hero .pv, .room .vl, .room .cnt, .list-note b, .w-sec b, .it .val b, .chip .seg-n",
+          tid: x => (x.closest("[data-id],[data-k]") || x.parentElement).className.split(" ")[0] + ((x.closest("[data-id]") || {}).dataset?.id || (x.closest("[data-k]") || {}).dataset?.k || "") + x.className,
+          nms: 600,
+          t: ".pg-hero p, .hero-t .cap",
+          w: ".room .share i, .bar .fill, .st-tr i",
+          wms: 500
+        },
+        () => {
+          keepX(app, draw);
+          $$("[data-w]", app).forEach(el => {
+            el.style.transition = "none";
+            el.style.width = el.dataset.w + "%";
+          });
+          $$(".fill[data-g]", app).forEach(el => el.classList.add("grown"));
+          fitRecent();
+          if (Math.abs(pageY() - y) > 1) pageTo(y);
+        }
+      );
     else draw();
+    passo = { ms: 250 };
     if (!sameView) pageTo(0);
-    else if (Math.abs(pageY() - y) > 1) pageTo(y);
     markScrolled();
     lastKey = key;
     S.nav = "";
@@ -2573,12 +3072,9 @@
     }
     const v = !it.favorite;
     it.favorite = v;
+    passo = { ms: 350, first: "wc" + it.id };
     render();
-    $$(`[data-act=fav][data-id="${it.id}"]`).forEach(b => {
-      b.classList.remove("pop");
-      void b.offsetWidth;
-      b.classList.add("pop");
-    });
+    $$(`[data-act=fav][data-id="${it.id}"]`).forEach(enche);
     try {
       await dbWrite([{ k: "upd", t: "items", pid: S.project.id, id: it.id, row: { favorite: v } }]);
     } catch (error) {
@@ -3263,18 +3759,36 @@
     syncBackGuard();
   }
 
+  function miolo(btn, html) {
+    const css = { inset: 0, width: "auto", height: "auto", display: "grid", placeItems: "center", whiteSpace: "nowrap" },
+      s = { ...MV.snap(btn), el: document.createElement("span"), fill: true, css };
+    btn.style.position = "relative";
+    btn.innerHTML = html;
+    MV.ghost(btn, s, [{ opacity: 1, scale: 1, filter: "blur(0)" }, { opacity: 0, scale: 0.5, filter: "blur(2px)" }], 140);
+    [...btn.children].filter(x => !x.classList.contains("mv-g")).forEach(x => MV.an(x, [{ opacity: 0, scale: 0.5 }, { opacity: 1, scale: 1 }], 200, MV.IO, { delay: 40 }));
+  }
+
   function busy(btn, on) {
     if (!btn) return;
     if (on) {
       btn.dataset.html = btn.innerHTML;
       btn.disabled = true;
-      btn.innerHTML = `<span class="spin"></span>`;
+      miolo(btn, `<span class="spin"></span>`);
       btn.closest("form")?.classList.add("busy");
     } else {
       btn.disabled = false;
-      if (btn.dataset.html) btn.innerHTML = btn.dataset.html;
+      btn.classList.remove("feito");
+      if (btn.dataset.html) miolo(btn, btn.dataset.html);
       btn.closest("form")?.classList.remove("busy");
     }
+  }
+
+  async function certo(btn) {
+    if (!btn) return;
+    btn.classList.add("feito");
+    miolo(btn, ic("check", "ok-ic"));
+    MV.trace(btn, 350, 60);
+    await wait(MV.ready() ? 420 : 150);
   }
 
   function segHtml(name, opts, val) {
@@ -3428,28 +3942,33 @@
       w => {
         const f = $("#itf", w);
         const qty = () => Math.max(1, parseInt(f.qty.value.replace(/\D/g, ""), 10) || 1);
-        const upd = () => {
-          $("#tot", w).textContent = money(qty() * parseMoney(f.price.value));
+        const upd = dir => {
+          const v = money(qty() * parseMoney(f.price.value));
+          typeof dir === "number" ? MV.count($("#tot", w), v, 200, dir > 0) : ($("#tot", w).textContent = v);
         };
         const applyMode = () => {
           f.classList.toggle("is-wish", planned);
-          $("#it-t", w).textContent = title();
+          MV.text($("#it-t", w), title());
           $("#its", w).textContent = saveTxt();
           $("#price-l", w).textContent = "Cada unidade";
           $("#tot-l", w).textContent = planned ? "total estimado" : "total";
-          $$("[data-pm]", w).forEach(b => {
-            const on = (b.dataset.pm === "1") === planned;
-            b.classList.toggle("on", on);
-            b.setAttribute("aria-pressed", on);
-          });
+          MV.slide($(".f-mode", w), "button.on", () =>
+            $$("[data-pm]", w).forEach(b => {
+              const on = (b.dataset.pm === "1") === planned;
+              b.classList.toggle("on", on);
+              b.setAttribute("aria-pressed", on);
+            })
+          );
           const fb = $("#it-fav", w);
           if (fb) fb.hidden = !planned;
+          if (fb && planned) MV.pop(null, null, fb, 200);
         };
         const fb = $("#it-fav", w);
         if (fb)
           fb.onclick = () => {
             fav = !fav;
             fb.classList.toggle("on", fav);
+            enche(fb);
             fb.setAttribute("aria-pressed", fav);
             fb.setAttribute("aria-label", favT());
             fb.title = favT();
@@ -3489,8 +4008,16 @@
         $$("[data-q]", w).forEach(
           b =>
             (b.onclick = () => {
-              f.qty.value = Math.max(1, qty() + +b.dataset.q);
-              upd();
+              const d = +b.dataset.q,
+                de = f.qty.value,
+                y = d > 0 ? 9 : -9;
+              f.qty.value = Math.max(1, qty() + d);
+              if (f.qty.value === de) return;
+              const s = { ...MV.snap(f.qty), el: document.createElement("span"), html: de, css: { textAlign: "center", lineHeight: f.qty.offsetHeight + "px" } };
+              MV.stop(f.qty);
+              MV.ghost(f.qty.parentElement, s, [{ opacity: 1, transform: "none" }, { opacity: 0, transform: `translateY(${-y}px)` }], 120);
+              MV.an(f.qty, [{ opacity: 0, transform: `translateY(${y}px)` }, { opacity: 1, transform: "none" }], 200, MV.OUT);
+              upd(d);
             })
         );
         f.store.addEventListener("change", () => {
@@ -3591,8 +4118,11 @@
               if (!x) return;
               dropPhoto(x);
               phs.splice(cur, 1);
+              const th = $(`[data-pk="${cur}"]`, w);
               cur = Math.max(0, Math.min(cur, phs.length - 1));
-              show();
+              rm.disabled = true;
+              if (th) MV.fold(th, false, 250, true).then(show);
+              else show();
             };
         };
         wirePhoto();
@@ -3618,6 +4148,7 @@
             }
             links = links.concat(fresh);
             paintLinks();
+            [...ul.children].slice(-fresh.length).forEach(li => MV.fold(li, true));
             return true;
           };
           const addTyped = () => {
@@ -3643,8 +4174,13 @@
           ul.addEventListener("click", e => {
             const b = e.target.closest("[data-rmlink]");
             if (!b) return;
-            links.splice(+b.dataset.rmlink, 1);
-            paintLinks();
+            const li = b.closest("li");
+            if (li.dataset.sai) return;
+            li.dataset.sai = "1";
+            links.splice([...ul.children].filter(x => x === li || !x.dataset.sai).indexOf(li), 1);
+            MV.fold(li, false).then(() => {
+              if (!$("[data-sai]", ul) || li === [...$$("[data-sai]", ul)].pop()) paintLinks();
+            });
           });
         }
         const del = $("[data-del]", w);
@@ -3652,10 +4188,7 @@
         f.addEventListener("submit", async e => {
           e.preventDefault();
           const name = fmtName(f.name.value);
-          if (!name) {
-            f.name.focus();
-            return toast("Informe o nome do produto", true);
-          }
+          if (!name) return falta(f.name);
           const typed = f.link.value
             .trim()
             .split(/[\s,]+/)
@@ -3703,6 +4236,7 @@
             const gone = [...dropped, ...replaced].filter(p => !paths.includes(p));
             if (gone.length) ops.push({ k: "rm", pid: S.project.id, paths: gone });
             const how = await dbWrite(ops);
+            await certo(btn);
             closeAllSheets();
             toast(
               wasPlanned && !planned
@@ -3715,8 +4249,9 @@
                     ? "Compra registrada"
                     : "Compra atualizada"
             );
-            if (how === "online") await loadProjectData();
+            await Promise.all([wait(220), how === "online" ? loadProjectData() : 0]);
             S.nav = "";
+            passo = { ms: 300 };
             render();
           } catch (err) {
             console.warn(err);
@@ -3752,7 +4287,7 @@
     }
     closeAllSheets();
     toast(wish ? "Item excluído" : "Compra excluída");
-    if (how === "online") await loadProjectData();
+    await Promise.all([wait(220), how === "online" ? loadProjectData() : 0]);
     S.nav = "";
     render();
   }
@@ -3833,6 +4368,7 @@
           fb.onclick = async () => {
             if (await toggleFav(it)) {
               fb.classList.toggle("on", !!it.favorite);
+              enche(fb);
               fb.setAttribute("aria-pressed", !!it.favorite);
               fb.setAttribute("aria-label", favT());
               fb.title = favT();
@@ -3891,15 +4427,18 @@
         $$("[data-ic]", w).forEach(
           b =>
             (b.onclick = () => {
+              if (icon === b.dataset.ic) return;
               icon = b.dataset.ic;
-              $$("[data-ic]", w).forEach(x => x.classList.toggle("on", x === b));
+              MV.slide($(".icon-grid", w), "button.on", () => $$("[data-ic]", w).forEach(x => x.classList.toggle("on", x === b)));
+              const s = { ...MV.snap(f.name), el: document.createElement("span"), html: esc(f.name.placeholder), color: "var(--muted)", css: { fontWeight: 400, padding: getComputedStyle(f.name).padding, boxSizing: "border-box" } };
               f.name.placeholder = "Ex.: " + (ROOM_EX[icon] || "Lavanderia");
+              if (!f.name.value) MV.swap(f.name.parentElement, s, f.name, 150);
             })
         );
         f.addEventListener("submit", async e => {
           e.preventDefault();
           const name = fmtName(f.name.value);
-          if (!name) return toast("Informe o nome do cômodo", true);
+          if (!name) return falta(f.name);
           const btn = $("#rs", w);
           busy(btn, true);
           const row = isNew
@@ -3914,9 +4453,10 @@
             busy(btn, false);
             return toast(friendlyError(error), true);
           }
+          await certo(btn);
           closeSheet(w);
           toast(isNew ? "Cômodo adicionado" : "Cômodo atualizado");
-          if (how === "online") await loadProjectData();
+          await Promise.all([wait(220), how === "online" ? loadProjectData() : 0]);
           S.nav = "";
           render();
         });
@@ -3987,7 +4527,7 @@
         f.addEventListener("submit", async e => {
           e.preventDefault();
           const name = fmtName(f.name.value);
-          if (!name) return toast("Informe o nome da loja", true);
+          if (!name) return falta(f.name);
           if (isNew && S.stores.some(s => s.name.toLowerCase() === name.toLowerCase()))
             return toast("Já existe uma loja com este nome", true);
           const btn = $("#ss", w);
@@ -4007,11 +4547,12 @@
             return toast(friendlyError(error), true);
           }
           const data = S.stores.find(s => s.id === id) || { ...row, id, project_id: S.project.id };
+          await certo(btn);
           closeSheet(w);
           toast(isNew ? "Loja adicionada" : "Loja atualizada");
           if (onSaved) onSaved(data);
           else {
-            if (how === "online") await loadProjectData();
+            await Promise.all([wait(220), how === "online" ? loadProjectData() : 0]);
             S.nav = "";
             render();
           }
@@ -4100,10 +4641,7 @@
         f.addEventListener("submit", async e => {
           e.preventDefault();
           const name = fmtName(f.name.value);
-          if (!name) {
-            f.name.focus();
-            return toast("Informe o nome do projeto", true);
-          }
+          if (!name) return falta(f.name);
           const btn = $("#ps", w);
           busy(btn, true);
           try {
@@ -4116,6 +4654,7 @@
               const { error: e2 } = await sb.from("rooms").insert(rooms);
               if (e2) throw e2;
             }
+            await certo(btn);
             closeAllSheets();
             S.tab = "casa";
             lsSet("nl.tab", "casa");
@@ -4190,12 +4729,16 @@
           if (!isOwner()) return;
           if (offlineBlock()) return;
           const name = fmtName(f.name.value);
-          if (!name) return toast("Informe o nome do projeto", true);
+          if (!name) return falta(f.name);
           const btn = $("#pss", w);
           busy(btn, true);
           const { error } = await sb.from("projects").update({ name }).eq("id", p.id);
+          if (error) {
+            busy(btn, false);
+            return toast(friendlyError(error), true);
+          }
+          await certo(btn);
           busy(btn, false);
-          if (error) return toast(friendlyError(error), true);
           toast("Projeto atualizado");
           await loadProjectData();
           render();
@@ -4279,7 +4822,7 @@
             isOwner() && m.role !== "owner"
               ? `<select class="select" data-role="${m.id}"><option value="editor" data-icon="edit" ${m.role === "editor" ? "selected" : ""}>Pode editar</option><option value="viewer" data-icon="eye" ${m.role === "viewer" ? "selected" : ""}>Só visualizar</option></select><button type="button" class="iconbtn" data-rm="${m.id}" aria-label="Remover acesso" title="Remover acesso">${ic("x")}</button>`
               : `<span class="badge ${m.role === "owner" ? "owner" : ""}">${ROLE[m.role] || m.role}</span>`;
-          return `<div class="member"><span class="avatar g${m.email.length % 3}">${esc(initials(personName(m.email)))}</span><span class="mid"><b>${esc(personName(m.email))}${me ? " (você)" : ""}</b><small>${esc(m.email)}</small></span>${ctrl}</div>`;
+          return `<div class="member" data-mail="${esc(String(m.email).toLowerCase())}"><span class="avatar g${m.email.length % 3}">${esc(initials(personName(m.email)))}</span><span class="mid"><b>${esc(personName(m.email))}${me ? " (você)" : ""}</b><small>${esc(m.email)}</small></span>${ctrl}</div>`;
         })
         .join("");
     const faces = [
@@ -4291,7 +4834,7 @@
     openSheet(
       `<button class="iconbtn sheet-x" data-close aria-label="Fechar" title="Fechar">${ic("x")}</button>
     <div class="sh-hero"><div class="faces">${faces.map((e, k) => `<span class="avatar g${k % 3}">${esc(initials(personName(e)))}</span>`).join("")}</div>
-      <h3>Compartilhar ${esc(S.project.name)}</h3><p>${plural(peopleCount(), "pessoa tem", "pessoas têm")} acesso a este projeto</p></div>
+      <h3>Compartilhar ${esc(S.project.name)}</h3><p class="sh-n">${plural(peopleCount(), "pessoa tem", "pessoas têm")} acesso a este projeto</p></div>
     ${
       isOwner()
         ? `<form id="shf" class="invite" novalidate>
@@ -4312,21 +4855,37 @@
     }
     <div class="sub-h">Pessoas com acesso</div>
     <div class="card group" id="mlist">${draw()}</div>
-    ${isOwner() ? `<button class="out-row brand" data-copy>${ic("copy")} Copiar link do app</button>` : ""}`,
+    ${isOwner() ? `<button class="out-row brand" data-copy aria-live="polite"><span class="cp-i">${ic("copy")}</span><span>Copiar link do app</span></button>` : ""}`,
       w => {
         wireSeg(w);
         const cp = $("[data-copy]", w);
         if (cp)
           cp.onclick = async () => {
+            if (cp.dataset.ok) return;
             try {
               await navigator.clipboard.writeText(baseUrl());
-              toast("Link copiado");
+              const troca = (h, t) =>
+                  MV.run(cp, { i: ":scope > .cp-i", t: ":scope > span:not(.cp-i)", k: ":scope > *", id: x => x.className }, () => {
+                    $(".cp-i", cp).innerHTML = h;
+                    $("span:not(.cp-i)", cp).textContent = t;
+                  });
+              cp.dataset.ok = "1";
+              troca(ic("check"), "Link copiado");
+              MV.trace($(".cp-i", cp), 350, 40);
+              setTimeout(() => {
+                delete cp.dataset.ok;
+                if (cp.isConnected) troca(ic("copy"), "Copiar link do app");
+              }, 1800);
             } catch {
               toast(baseUrl());
             }
           };
-        const redraw = () => {
+        const redraw = novo => {
           $("#mlist", w).innerHTML = draw();
+          const n = $(".sh-n", w),
+            t = plural(peopleCount(), "pessoa tem", "pessoas têm") + " acesso a este projeto";
+          if (n.textContent !== t) n.textContent.length === t.length ? MV.count(n, t, 200) : MV.text(n, t);
+          if (novo) MV.fold($(`#mlist [data-mail="${CSS.escape(novo)}"]`, w), true);
         };
         const f = $("#shf", w);
         if (f)
@@ -4341,12 +4900,15 @@
             const btn = $("#shs", w);
             busy(btn, true);
             const { error } = await sb.from("project_members").insert({ project_id: S.project.id, email, role });
-            busy(btn, false);
-            if (error) return toast(friendlyError(error), true);
+            if (error) {
+              busy(btn, false);
+              return toast(friendlyError(error), true);
+            }
             f.email.value = "";
+            await Promise.all([certo(btn), loadProjectData()]);
+            busy(btn, false);
             toast("Acesso liberado");
-            await loadProjectData();
-            redraw();
+            redraw(email);
             render();
           });
         $("#mlist", w).addEventListener("change", async e => {
@@ -4382,7 +4944,7 @@
           const { error } = await sb.from("project_members").delete().eq("id", m.id);
           if (error) return toast(friendlyError(error), true);
           toast("Acesso removido");
-          await loadProjectData();
+          await Promise.all([wait(200).then(() => MV.fold(b.closest(".member"), false)), loadProjectData()]);
           redraw();
           render();
         });
@@ -4721,7 +5283,7 @@
           e.preventDefault();
           if (offlineBlock()) return;
           const nome = fmtName(f.nome.value);
-          if (!nome) return toast("Informe seu nome", true);
+          if (!nome) return falta(f.nome);
           const email = f.email.value.trim().toLowerCase();
           if (!/^\S+@\S+\.\S+$/.test(email)) return toast("Confira o e-mail", true);
           const patch = {};
@@ -4737,7 +5299,7 @@
             patch,
             patch.email ? { emailRedirectTo: location.href.split("#")[0].split("?")[0] + "?confirmado" } : undefined
           );
-          busy(btn, false);
+          if (error) busy(btn, false);
           if (error)
             return toast(
               /already|registered|exists/i.test(String(error.message))
@@ -4749,6 +5311,7 @@
             S.user = data.user;
             saveUserCache();
           }
+          await certo(btn);
           closeSheet(w);
           render();
           if (patch.email && String(data?.user?.email || "").toLowerCase() !== email)
@@ -4777,6 +5340,8 @@
           i.type = show ? "text" : "password";
           b.setAttribute("aria-label", show ? "Esconder senha" : "Mostrar senha");
           b.style.color = show ? "var(--brand)" : "";
+          MV.icon(b, ic(show ? "eyeoff" : "eye"));
+          MV.an(i, [{ color: "transparent" }, { color: getComputedStyle(i).color }], 150);
         });
         f.addEventListener("submit", async e => {
           e.preventDefault();
@@ -4788,7 +5353,7 @@
           const btn = $("#pws", w);
           busy(btn, true);
           const { error } = await sb.auth.updateUser({ password: a });
-          busy(btn, false);
+          if (error) busy(btn, false);
           if (error)
             return toast(
               /same|different from the old/i.test(String(error.message))
@@ -4796,6 +5361,7 @@
                 : friendlyError(error),
               true
             );
+          await certo(btn);
           closeSheet(w);
           toast("Senha alterada");
         });
@@ -4918,7 +5484,7 @@
       fxDir = (+d.p || 0) >= S.pg ? 1 : -1;
       fxUse("A");
       S.pg = Math.max(0, +d.p || 0);
-      relist();
+      MV.slide($("#items-list"), ".pg-n.on", relist);
       keepInView("#items-list");
     },
     toWish: () => {
@@ -4945,7 +5511,10 @@
     clearSearch: (d, b) => {
       const i = b.closest(".search")?.querySelector("input");
       if (!i) return;
+      const st = getComputedStyle(i),
+        s = { ...MV.snap(i), el: document.createElement("span"), html: esc(i.value), css: { boxSizing: "border-box", padding: st.padding, lineHeight: i.clientHeight + "px", background: "none", whiteSpace: "nowrap", overflow: "hidden" } };
       i.value = "";
+      MV.ghost(i.parentElement, s, [{ opacity: 1, transform: "none", filter: "blur(0)" }, { opacity: 0, transform: "translateY(-5px)", filter: "blur(2px)" }], 150);
       i.dispatchEvent(new Event("input", { bubbles: true }));
       i.focus();
     },
@@ -5082,14 +5651,14 @@
     if (e.target.id === "sq") {
       S.sq = e.target.value;
       const el = $("#st-list");
-      if (el) el.innerHTML = storesListHtml();
+      if (el) MV.run(el, { ...MVL, ms: 250 }, () => (el.innerHTML = storesListHtml()));
       return;
     }
     if (e.target.id === "q") {
       S.filter.q = e.target.value;
       S.pg = 0;
       const el = $("#items-list");
-      if (el) el.innerHTML = itemsListHtml();
+      if (el) MV.run(el, { ...MVL, ms: 250, n: ".list-note b", nms: 400 }, () => (el.innerHTML = itemsListHtml()));
     }
   });
 

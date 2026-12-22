@@ -7228,3 +7228,22 @@ html.theme-anim *::after {
     transform: translateY(10px);
   }
 }
+.mv-d { display: inline-block; position: relative; white-space: pre; }
+.mv-d > span { display: inline-block; }
+.mv-d[data-g]::after { content: attr(data-g); position: absolute; left: 0; top: 0; }
+.mv-l { box-sizing: border-box; position: absolute; inset: 0; border-radius: inherit; z-index: -1; pointer-events: none; }
+.mv-g, .mv-g * { animation: none !important; transition: none !important; }
+.mv-iso { isolation: isolate; }
+.mv-on { position: relative !important; z-index: -1 !important; background: none !important; box-shadow: none !important; border-color: transparent !important; transition: none !important; }
+.mv-on.mv-ring { z-index: 1 !important; background: var(--k) !important; }
+.mv-still { transition: none !important; }
+.stf { fill: currentColor; transform-box: fill-box; transform-origin: center; }
+.falta .fm > small, .falta > span, .falta > .fi, :root[data-style] .sheet .falta.field > span { color: var(--danger); }
+:root[data-style] .sheet .falta.frow, :root[data-style] .sheet .falta.field { border-bottom-color: var(--danger); }
+.falta .input::placeholder { color: color-mix(in srgb, var(--danger) 70%, var(--muted)) !important; }
+.btn.feito:disabled, form.busy .btn.primary:disabled { opacity: 1; }
+.ok-ic { width: 22px; height: 22px; stroke-width: 2.6; }
+.cp-i { display: grid; place-items: center; }
+.wish-only { transition: grid-template-rows 0.25s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.22s; }
+:root[data-style] .room .share i, :root[data-style] .bar .fill { transition: none; }
+.view-fwd .room .share i, .view-back .room .share i, .view-tab .room .share i, .view-anim .room .share i { transition: width 1s var(--ease) !important; }
