@@ -7358,6 +7358,11 @@ html.theme-anim *::after {
 .in-seg button { position: relative; z-index: 1; height: 42px; color: var(--muted); font-size: 15px; font-weight: 700; transition: color 0.25s; }
 .in-seg button.on { color: var(--bg); }
 .in-lens { position: absolute; top: 4px; bottom: 4px; left: 4px; width: calc((100% - 8px) / 3); border-radius: 12px; background: var(--ink); transition: transform 0.25s var(--spring); }
+@media (max-width: 899px) {
+  .mail-cheia { place-items: end stretch; padding: 0; }
+  .mail-cheia .mail-box { width: 100%; padding-bottom: calc(20px + env(safe-area-inset-bottom)); border-radius: 28px 28px 0 0; animation: mail-sobe 0.4s cubic-bezier(0.16, 1, 0.3, 1); }
+}
+@keyframes mail-sobe { from { transform: translateY(100%); } }
 .mail-ic { background: #7a5236; }
 .aj2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .aj2 .chip { justify-content: center; height: 46px; border-radius: 16px; font-size: 14px; }

@@ -1455,6 +1455,7 @@ async function confirmaLink(auth) {
         <button class="btn primary block" type="submit">Enviar</button>
       </form>
       ${tela ? "" : `<button class="mail-sair" type="button" data-sair>Voltar</button>`}`);
+    if (!tela) j.ov.classList.add("mail-cheia");
     const f = j.q("form"),
       ok = j.q("[type=submit]");
     const msg = t => {
