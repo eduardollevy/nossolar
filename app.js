@@ -855,11 +855,12 @@
 
   function friendlyError(e) {
     const m = String((e && (e.message || e.error_description)) || e || "");
-    if (/invalid login/i.test(m)) return "E-mail ou senha incorretos";
-    if (/not confirmed/i.test(m)) return "Confirme seu e-mail pelo link enviado antes de entrar";
-    if (/already registered|already been registered/i.test(m)) return "Este e-mail já tem conta. Use a opção Entrar";
-    if (/email rate limit/i.test(m)) return "Muitos e-mails enviados agora há pouco. Tente de novo em uma hora";
-    if (/rate|seconds|too many/i.test(m)) return "Muitas tentativas. Aguarde um minuto e tente de novo";
+    if (/invalid login/i.test(m))
+      return "E-mail ou senha errados. Cada app tem a própria conta: se você ainda não tem uma no Nosso Lar, toque em \"Criar conta\".";
+    if (/already registered|already been registered/i.test(m)) return "Esse e-mail já tem conta. É só entrar.";
+    if (/invalid.*email|email.*invalid/i.test(m)) return "Esse e-mail não existe ou está escrito errado. Confira e tente de novo.";
+    if (/email rate limit/i.test(m)) return "Muita gente criou conta agora há pouco. Tente de novo em uma hora ou fale conosco.";
+    if (/rate|seconds|too many/i.test(m)) return "Muitas tentativas. Espere um minuto e tente de novo.";
     if (/should be different|same password/i.test(m)) return "A nova senha precisa ser diferente da atual";
     if (/weak|at least/i.test(m)) return "Senha muito fraca. Use pelo menos 6 caracteres";
     if (/duplicate|23505/i.test(m)) return "Este e-mail já tem acesso ao projeto";
@@ -869,7 +870,7 @@
     }
     if (/row-level security|permission|42501/i.test(m)) return "Você não tem permissão para fazer isso";
     if (/mime|size|payload|too large/i.test(m)) return "Não foi possível enviar a foto. Confira o formato e o tamanho";
-    return "Algo deu errado. Tente novamente";
+    return "Algo deu errado do nosso lado. Tente de novo ou fale conosco.";
   }
 
   function applyTheme() {
@@ -1145,6 +1146,8 @@
     const entrar = f("signInWithPassword"),
       criar = f("signUp"),
       trocar = f("resetPasswordForEmail"),
+      validar = f("verifyOtp"),
+      repetir = f("resend"),
       mudar = f("updateUser"),
       sessao = f("getSession"),
       usuario = f("getUser"),
@@ -1152,6 +1155,8 @@
     a.signInWithPassword = o => entrar({ ...o, email: com(o.email) }).then(dat);
     a.signUp = o => criar({ ...o, email: com(o.email) }).then(dat);
     a.resetPasswordForEmail = (e, o) => trocar(com(e), o);
+    a.verifyOtp = o => validar({ ...o, email: com(o.email) }).then(dat);
+    a.resend = o => repetir({ ...o, email: com(o.email) });
     a.updateUser = (o, x) => mudar(o && o.email ? { ...o, email: com(o.email) } : o, x).then(dat);
     a.getSession = async () => {
       const r = await sessao();
@@ -1240,15 +1245,283 @@
     setTimeout(() => ov.querySelector("[data-mail]").focus(), 60);
   }
 
-  function mailEnviado(email) {
-    mailJanela({
-      icone: '<rect x="3" y="5" width="18" height="14" rx="3"/><path d="m4 7 8 6 8-6"/>',
-      titulo: "Confirme seu e-mail",
-      antes: "Enviamos um link de confirmação para",
-      email,
-      depois: "Abra o link para ativar sua conta e depois é só entrar aqui.",
-      dica: "Não chegou? Verifique a caixa de spam ou lixo eletrônico.",
-      botao: "Entendi"
+  const MAIL_IC = d => `<div class="mail-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${d}</svg></div>`;
+  const MAIL_ENV = '<rect x="3" y="5" width="18" height="14" rx="3"/><path d="m4 7 8 6 8-6"/>';
+
+  function mailCaixa(html) {
+    const ov = document.createElement("div");
+    ov.className = "mail-ov";
+    ov.innerHTML = `<div class="mail-box" role="dialog" aria-modal="true" aria-labelledby="mail-t">${html}</div>`;
+    const fechar = depois => {
+      if (ov.classList.contains("out")) return;
+      ov.classList.add("out");
+      document.removeEventListener("keydown", tecla, true);
+      setTimeout(() => {
+        ov.remove();
+        if (depois) depois();
+      }, 200);
+    };
+    const tecla = e => {
+      if (e.key !== "Escape" || ov !== [...document.querySelectorAll(".mail-ov")].pop()) return;
+      e.preventDefault();
+      e.stopPropagation();
+      fechar();
+    };
+    document.addEventListener("keydown", tecla, true);
+    document.body.appendChild(ov);
+    return { ov, q: s => ov.querySelector(s), fechar };
+  }
+
+  function codigoJanela(email, nova) {
+    const j = mailCaixa(`${MAIL_IC(MAIL_ENV)}
+      <h2 id="mail-t">Confirme seu e-mail</h2>
+      <p>${nova ? "Falta só um passo para usar sua conta. Você vai receber um e-mail em" : "Sua conta ainda não foi confirmada. Você vai receber um e-mail em"}<span class="mail-to">${esc(email)}</span>com um código de 8 números. Digite o código aqui para confirmar.</p>
+      <form class="mail-f" novalidate>
+        <input class="mail-cod" inputmode="numeric" autocomplete="one-time-code" maxlength="9" placeholder="0000 0000" aria-label="Código de 8 números">
+        <p class="mail-msg" role="alert"></p>
+        <button class="btn primary block" type="submit">Confirmar</button>
+      </form>
+      <p class="mail-tip">Não chegou? Espere um minuto e olhe também o spam ou lixo eletrônico.</p>
+      <div class="mail-lk"><button type="button" data-de-novo></button><button type="button" data-ajuda>Fale conosco</button></div>
+      <button class="mail-sair" type="button" data-sair>Usar outro e-mail</button>`);
+    const campo = j.q(".mail-cod"),
+      novo = j.q("[data-de-novo]"),
+      ok = j.q("[type=submit]");
+    const msg = (t, bom) => {
+      j.q(".mail-msg").textContent = t;
+      j.q(".mail-msg").classList.toggle("ok", !!bom);
+    };
+    let falta = 60;
+    const conta = () => {
+      novo.disabled = falta > 0;
+      novo.textContent = falta > 0 ? `Reenviar em ${falta}s` : "Reenviar código";
+    };
+    const relogio = setInterval(() => {
+      if (!j.ov.isConnected) return clearInterval(relogio);
+      if (falta > 0) {
+        falta--;
+        conta();
+      }
+    }, 1000);
+    conta();
+    campo.addEventListener("input", () => {
+      const n = campo.value.replace(/\D/g, "").slice(0, 8);
+      campo.value = n.length > 4 ? n.slice(0, 4) + " " + n.slice(4) : n;
+      msg("");
+      if (n.length === 8 && !ok.disabled) j.q("form").requestSubmit();
+    });
+    j.q("form").addEventListener("submit", async e => {
+      e.preventDefault();
+      const token = campo.value.replace(/\D/g, "");
+      if (token.length !== 8) return msg("O código tem 8 números. Confira no e-mail.");
+      if (ok.disabled) return;
+      ok.disabled = true;
+      msg("");
+      try {
+        const { error } = await sb.auth.verifyOtp({ email, token, type: "signup" });
+        if (error) throw error;
+        msg("E-mail confirmado. Entrando…", true);
+        setTimeout(() => j.fechar(), 700);
+      } catch (err) {
+        console.warn(err);
+        ok.disabled = false;
+        msg(
+          navigator.onLine === false || /fetch|network/i.test(String(err.message))
+            ? "Sem internet. Conecte e tente de novo."
+            : /rate|too many|seconds/i.test(String(err.message))
+              ? "Muitas tentativas. Espere alguns minutos e tente de novo."
+              : "Código errado ou vencido. Confira os números do último e-mail ou peça outro código."
+        );
+        campo.select();
+      }
+    });
+    novo.addEventListener("click", async () => {
+      falta = 60;
+      conta();
+      msg("");
+      try {
+        const { error } = await sb.auth.resend({ type: "signup", email });
+        if (error) throw error;
+        campo.value = "";
+        msg("Mandamos outro código. Use sempre o do último e-mail.", true);
+      } catch (err) {
+        console.warn(err);
+        const m = String(err.message);
+        falta = /email rate limit/i.test(m) ? 0 : +(/(\d+) seconds/.exec(m) || [0, 0])[1];
+        conta();
+        msg(
+          navigator.onLine === false || /fetch|network/i.test(m)
+            ? "Sem internet. Conecte e tente de novo."
+            : falta
+              ? "Acabamos de mandar um código. Espere um pouco antes de pedir outro."
+              : "Não deu para mandar o código agora. Tente mais tarde ou fale conosco."
+        );
+      }
+    });
+    j.q("[data-ajuda]").onclick = () => contatoJanela(j.q(".mail-msg:not(.ok)")?.textContent || "Código de confirmação", email);
+    j.q("[data-sair]").onclick = () => j.fechar();
+    setTimeout(() => campo.focus(), 60);
+  }
+
+  function contatoJanela(erro, email) {
+    let tipo = erro ? "problema" : "duvida";
+    const TIPOS = [
+      ["duvida", "Dúvida"],
+      ["problema", "Problema"],
+      ["sugestao", "Sugestão"]
+    ];
+    const j = mailCaixa(`<h2 id="mail-t">Fale conosco</h2>
+      <p>Escreva sua mensagem. A resposta chega no seu e-mail.</p>
+      <form class="mail-f" novalidate>
+        <div class="mail-tp" role="radiogroup" aria-label="Assunto">${TIPOS.map(([k, t]) => `<button type="button" role="radio" aria-checked="${k === tipo}" class="${k === tipo ? "on" : ""}" data-tipo="${k}">${t}</button>`).join("")}</div>
+        <label>Seu e-mail<input name="email" type="email" inputmode="email" autocomplete="email" autocapitalize="off" spellcheck="false" maxlength="200" value="${esc(email || (S.user && S.user.email) || "")}"></label>
+        <label>Mensagem<textarea name="mensagem" rows="4" maxlength="3000"></textarea></label>
+        ${erro ? `<p class="mail-tip">O erro que apareceu na tela vai junto.</p>` : ""}
+        <p class="mail-msg" role="alert"></p>
+        <button class="btn primary block" type="submit">Enviar</button>
+      </form>
+      <button class="mail-sair" type="button" data-sair>Voltar</button>`);
+    const f = j.q("form"),
+      ok = j.q("[type=submit]");
+    const msg = t => {
+      j.q(".mail-msg").textContent = t;
+    };
+    f.addEventListener("input", () => msg(""));
+    f.addEventListener("click", e => {
+      const b = e.target.closest("[data-tipo]");
+      if (!b) return;
+      tipo = b.dataset.tipo;
+      f.querySelectorAll("[data-tipo]").forEach(x => {
+        x.classList.toggle("on", x === b);
+        x.setAttribute("aria-checked", x === b);
+      });
+    });
+    f.addEventListener("submit", async e => {
+      e.preventDefault();
+      const de = f.email.value.trim(),
+        mensagem = f.mensagem.value.trim();
+      if (!/^\S+@\S+\.\S+$/.test(de)) return msg("Confira o e-mail.");
+      if (!mensagem) return msg("Escreva a mensagem.");
+      ok.disabled = true;
+      msg("");
+      try {
+        const r = await fetch(SUPABASE_URL + "/functions/v1/contato", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ app: "nossolar", tipo, email: de, mensagem, erro, aparelho: navigator.userAgent })
+        });
+        if (!r.ok) throw r.status;
+        j.q(".mail-box").innerHTML = `${MAIL_IC('<path d="M5 12.5l4.5 4.5L19 7.5"/>')}<h2 id="mail-t">Mensagem enviada</h2><p>A resposta vai chegar em<span class="mail-to">${esc(de)}</span></p><button class="btn primary block" type="button">Pronto</button>`;
+        j.q("button").onclick = () => j.fechar();
+        j.q("button").focus();
+      } catch (err) {
+        console.warn(err);
+        ok.disabled = false;
+        msg(
+          err === 429
+            ? "Você já mandou várias mensagens. Tente de novo mais tarde."
+            : err === 400
+              ? "Confira o e-mail e a mensagem."
+              : navigator.onLine === false
+                ? "Sem internet. Conecte e tente de novo."
+                : "Não deu para enviar agora. Tente de novo em alguns minutos."
+        );
+      }
+    });
+    j.q("[data-sair]").onclick = () => j.fechar();
+    setTimeout(() => (f.email.value ? f.mensagem : f.email).focus(), 60);
+  }
+
+  const IV = {
+    share: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M8 7l4-4 4 4"/><path d="M7 10H6a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7a2 2 0 0 0-2-2h-1"/></svg>',
+    plus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="3.5" width="17" height="17" rx="4.5"/><path d="M12 8v8M8 12h8"/></svg>',
+    dotsV: '<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="19" r="2"/></svg>',
+    dotsH: '<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>',
+    inst: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="13" rx="2.5"/><path d="M8 21h8M12 7.5v6M9.5 11l2.5 2.5 2.5-2.5"/></svg>',
+    back: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>'
+  };
+  const IV_APP = '<img src="icons/icon-rounded-192.png" alt="">';
+  const ivUrl = bar => `<div class="iv-url"><span class="iv-addr">eduardollevy.com.br/nossolar</span>${bar || ""}</div>`;
+  const ivTela = (c, h) => `<div class="iv-${c}">${h}</div>`;
+  const ivHome = () => `<div class="iv-home">${[0, 1, 2, 3, 4, 5, 6].map(i => (i === 5 ? `<span class="iv-app on">${IV_APP}<em>Nosso Lar</em></span>` : `<span class="iv-app"><i></i><em></em></span>`)).join("")}</div>`;
+  const ivMenu = (rows, hot) => `<div class="iv-menu">${rows.map((r, i) => `<span class="${i === hot ? "on" : ""}">${r[1] || ""}<b>${r[0]}</b></span>`).join("")}</div>`;
+  const ivDlg = `<div class="iv-dlg"><b>Instalar app?</b><span class="iv-dl-app">${IV_APP}Nosso Lar</span><div class="iv-dl-f"><span>Cancelar</span><span class="on">Instalar</span></div></div>`;
+  const IV_PAGE = '<div class="iv-page"></div>';
+
+  const INSTALL = {
+    iphone: [
+      ["Abra no Safari", "O iPhone só instala pelo Safari. Se o Nosso Lar estiver aberto em outro navegador, copie o endereço e cole no Safari.", ivTela("ph", ivUrl() + IV_PAGE)],
+      ["Toque em compartilhar", "É o quadrado com uma seta para cima, na barra do Safari. Se ele não aparecer, toque antes nos três pontinhos.", ivTela("ph", `${IV_PAGE}<div class="iv-bar"><span>${IV.back}</span><span class="on">${IV.share}</span><span>${IV.dotsH}</span></div>`)],
+      ["Adicionar à Tela de Início", "Role a lista de opções para baixo até achar essa e toque nela.", ivTela("ph", ivMenu([["Adicionar aos Favoritos"], ["Adicionar à Tela de Início", IV.plus], ["Imprimir"]], 1))],
+      ["Toque em adicionar", "Fica no canto de cima, à direita. O nome Nosso Lar já vem preenchido.", ivTela("ph", `<div class="iv-top"><span>Cancelar</span><span class="on">Adicionar</span></div><span class="iv-dl-app big">${IV_APP}Nosso Lar</span>`)],
+      ["Pronto", "O Nosso Lar aparece na tela de início. Abra sempre por ele: o app abre em tela cheia, sem a barra do Safari.", ivTela("ph", ivHome())]
+    ],
+    android: [
+      ["Abra no Chrome", "Outros navegadores também instalam, mas os nomes das opções podem mudar um pouco.", ivTela("ph", ivUrl() + IV_PAGE)],
+      ["Toque nos três pontos", "Ficam no canto de cima, à direita, do lado do endereço.", ivTela("ph", ivUrl(`<span class="iv-ub on">${IV.dotsV}</span>`) + IV_PAGE)],
+      ["Instalar app", "Em alguns celulares a opção se chama \"Adicionar à tela inicial\". As duas servem.", ivTela("ph", ivMenu([["Histórico"], ["Instalar app", IV.inst], ["Configurações"]], 1))],
+      ["Confirme em instalar", "O celular pergunta se você quer instalar. Toque em \"Instalar\".", ivTela("ph", ivDlg)],
+      ["Pronto", "O Nosso Lar aparece junto com os seus apps. Abra sempre por ele.", ivTela("ph", ivHome())]
+    ],
+    pc: [
+      ["Abra no Chrome ou no Edge", "Esses dois instalam o Nosso Lar como programa no computador.", ivTela("pc", ivUrl() + IV_PAGE)],
+      ["Clique em instalar", "É o ícone de uma tela com uma seta, no fim da barra de endereço. Se não aparecer, procure \"Instalar\" no menu dos três pontos.", ivTela("pc", ivUrl(`<span class="iv-ub on">${IV.inst}</span>`) + IV_PAGE)],
+      ["Confirme em instalar", "O navegador pergunta se você quer instalar. Clique em \"Instalar\".", ivTela("pc", ivDlg)],
+      ["Pronto", "O Nosso Lar abre na própria janela, como um programa, e ganha um atalho para abrir direto.", ivTela("pc", `<div class="iv-wt">${IV_APP}Nosso Lar</div>${IV_PAGE}`)]
+    ]
+  };
+
+  let INSTALL_EV = null;
+  addEventListener("beforeinstallprompt", e => {
+    e.preventDefault();
+    INSTALL_EV = e;
+  });
+  addEventListener("appinstalled", () => {
+    INSTALL_EV = null;
+  });
+
+  function openInstall() {
+    const ua = navigator.userAgent,
+      KS = [
+        ["iphone", "iPhone"],
+        ["android", "Android"],
+        ["pc", "Computador"]
+      ];
+    let k = /iphone|ipad|ipod/i.test(ua) || (/macintosh/i.test(ua) && navigator.maxTouchPoints > 1) ? "iphone" : /android/i.test(ua) ? "android" : "pc";
+    const onde = () => KS.findIndex(x => x[0] === k);
+    const passos = () =>
+      INSTALL[k].map(([t, d, ill], j) => `<div class="in-card" style="--i:${j}"><div class="in-ill">${ill}</div><div class="in-txt"><span class="in-n num">${j + 1}</span><div><b>${t}</b><p>${d}</p></div></div></div>`).join("") +
+      (INSTALL_EV && k !== "iphone" ? `<button class="btn primary block in-go" type="button" data-in-go>Instalar agora</button>` : "");
+    const html = `<div class="in-seg" role="radiogroup" aria-label="Aparelho"><i class="in-lens" style="transform:translateX(${onde() * 100}%)"></i>${KS.map(([v, t]) => `<button type="button" role="radio" aria-checked="${v === k}" class="${v === k ? "on" : ""}" data-in-k="${v}">${t}</button>`).join("")}</div><div class="in-steps in" style="--dir:1">${passos()}</div>`;
+    const w = openSheet(`<div class="sheet-h"><h3>Instalar o app</h3><button type="button" class="iconbtn" data-close aria-label="Fechar" title="Fechar">${ic("x")}</button></div>${html}`);
+    w.addEventListener("click", async e => {
+      const b = e.target.closest("[data-in-k]");
+      if (b && b.dataset.inK !== k) {
+        const de = onde(),
+          box = w.querySelector(".in-steps");
+        k = b.dataset.inK;
+        w.querySelector(".in-lens").style.transform = `translateX(${onde() * 100}%)`;
+        w.querySelectorAll("[data-in-k]").forEach(x => {
+          x.classList.toggle("on", x === b);
+          x.setAttribute("aria-checked", x === b);
+        });
+        box.style.setProperty("--dir", onde() > de ? 1 : -1);
+        box.classList.remove("in");
+        box.classList.add("out");
+        setTimeout(() => {
+          box.innerHTML = passos();
+          box.classList.remove("out");
+          void box.offsetWidth;
+          box.classList.add("in");
+        }, 180);
+      }
+      if (e.target.closest("[data-in-go]") && INSTALL_EV) {
+        const ev = INSTALL_EV;
+        INSTALL_EV = null;
+        ev.prompt();
+        await ev.userChoice.catch(() => null);
+        w.querySelector(".in-go")?.remove();
+      }
     });
   }
 
@@ -1308,9 +1581,15 @@
     <button class="btn primary block" type="submit" id="au-btn">${btn}</button>
     <div class="auth-msg ${keepMsg ? "ok" : ""}" id="au-msg">${esc(keepMsg)}</div>
     <div class="auth-links">${links}</div>
+    <button class="auth-aj" type="button" data-ajuda>Precisa de ajuda? <b>Fale conosco</b></button>
   </form></div>`;
     const form = $("#au-form");
     form.addEventListener("click", e => {
+      if (e.target.closest("[data-ajuda]")) {
+        const m = $("#au-msg");
+        contatoJanela(m.classList.contains("ok") ? "" : m.textContent, ($("#au-e")?.value || "").trim());
+        return;
+      }
       const g = e.target.closest("[data-go]");
       if (g) {
         e.preventDefault();
@@ -1358,13 +1637,13 @@
           if (!data.session) {
             showAuth("login");
             $("#au-e").value = email;
-            mailEnviado(email);
+            codigoJanela(email, true);
             return;
           }
         } else if (mode === "forgot") {
           const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: baseUrl() });
           if (error) throw error;
-          msg("Se este e-mail tiver conta, o link foi enviado", true);
+          msg("Se esse e-mail tiver conta no Nosso Lar, você vai receber um link para criar a senha nova. Olhe também o spam.", true);
         } else if (mode === "newpass") {
           const { error } = await sb.auth.updateUser({ password: pass });
           if (error) throw error;
@@ -1377,7 +1656,13 @@
         }
       } catch (err) {
         console.warn(err);
-        msg(friendlyError(err));
+        const m = String(err?.message || "");
+        if (/not confirmed/i.test(m)) {
+          codigoJanela(email);
+          $("[data-de-novo]").disabled = false;
+          $("[data-de-novo]").click();
+        } else if (mode === "signup" && /after \d+ seconds/i.test(m)) codigoJanela(email, true);
+        else msg(friendlyError(err));
       } finally {
         const bb = $("#au-btn");
         if (bb) {
@@ -5044,6 +5329,8 @@
     </div>
     <div class="sub-h">Aparência</div>
     <div class="themes" role="group" aria-label="Aparência">${THEMES.map(([v, l, i]) => `<button class="th-c ${v === th ? "on" : ""}" data-th="${v}" aria-pressed="${v === th}"><span class="th-pv th-${v}"><i></i><i></i><i></i></span><span class="th-l">${ic(i)}${l}</span></button>`).join("")}</div>
+    <div class="sub-h">Ajuda</div>
+    <div class="aj2"><button class="chip" data-m="instalar">${ic("phone")} Instalar o app</button><button class="chip" data-m="contato">${ic("mail")} Fale conosco</button></div>
     <button class="out-row" data-m="logout" data-net>${ic("logout")} Sair da conta</button>`,
       w => {
         $$("[data-th]", w).forEach(
@@ -5065,7 +5352,7 @@
               if (m === "logout") return signOut();
               setTimeout(
                 () =>
-                  ({ projects: projectsSheet, share: shareSheet, settings: projectSettings, name: profileForm })[m](),
+                  ({ projects: projectsSheet, share: shareSheet, settings: projectSettings, name: profileForm, instalar: openInstall, contato: () => contatoJanela("") })[m](),
                 150
               );
             })
