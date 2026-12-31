@@ -2859,7 +2859,7 @@ async function confirmaLink(auth) {
         el.animate([{ clipPath: "inset(0 100% 0 0 round 999px)" }, { clipPath: "inset(0 0% 0 0 round 999px)" }], {
           duration: 800,
           delay: 140 + Math.min(i, 10) * 30,
-          easing: "cubic-bezier(.2,.8,.2,1)",
+          easing: "cubic-bezier(.16,1,.3,1)",
           fill: "backwards"
         });
       });
@@ -6421,7 +6421,7 @@ async function confirmaLink(auth) {
       const el = target(cur.layer),
         go = cur.dx > DONE || (cur.v > 0.45 && cur.dx > 30);
       if (!go || e.type === "touchcancel") {
-        el.style.transition = "transform .25s cubic-bezier(.2,.9,.2,1), opacity .25s";
+        el.style.transition = "transform .25s cubic-bezier(.16,1,.3,1), opacity .25s";
         el.style.transform = "translateX(0)";
         if (cur.layer.kind === "room") el.style.opacity = "1";
         if (cur.layer.kind === "photo") cur.layer.el.style.opacity = "";
